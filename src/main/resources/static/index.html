@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Library Management System</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: Arial, sans-serif; background: #f5f6fa; margin: 0; color: #222; }
+    header { background: #2c3e50; color: #fff; padding: 16px 24px; }
+    header h1 { margin: 0; font-size: 22px; }
+    main { max-width: 1000px; margin: 20px auto; padding: 0 16px; }
+    .card { background: #fff; border-radius: 8px; padding: 16px 20px; margin-bottom: 20px; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+    .card h2 { margin-top: 0; font-size: 18px; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+    input { padding: 8px; border: 1px solid #ccc; border-radius: 4px; }
+    button { padding: 8px 14px; border: none; border-radius: 4px; background: #2980b9; color: #fff; cursor: pointer; }
+    button:hover { background: #1f6391; }
+    button.secondary { background: #7f8c8d; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { text-align: left; padding: 8px; border-bottom: 1px solid #eee; }
+    th { background: #f0f3f5; }
+    .msg { padding: 10px; border-radius: 4px; margin-top: 10px; display: none; }
+    .msg.ok { background: #e3f7e8; color: #17672d; display: block; }
+    .msg.err { background: #fdeaea; color: #922; display: block; }
+    footer { text-align: center; color: #888; font-size: 12px; padding: 16px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Library Management System</h1>
+  </header>
+
+  <main>
+    <div class="card">
+      <h2>Books</h2>
+      <div class="row">
+        <input id="bTitle" placeholder="Title">
+        <input id="bAuthor" placeholder="Author">
+        <input id="bIsbn" placeholder="ISBN">
+        <input id="bCopies" type="number" min="1" value="1" style="width:80px">
+        <button onclick="addBook()">Add Book</button>
+      </div>
+      <table>
+        <thead><tr><th>ID</th><th>Title</th><th>Author</th><th>ISBN</th><th>Available / Total</th></tr></thead>
+        <tbody id="booksBody"></tbody>
+      </table>
+      <div id="bookMsg" class="msg"></div>
+    </div>
+
+    <div class="card">
+      <h2>Members</h2>
+      <div class="row">
+        <input id="mName" placeholder="Name">
+        <input id="mEmail" placeholder="Email">
+        <button onclick="addMember()">Add Member</button>
+      </div>
+      <table>
+        <thead><tr><th>ID</th><th>Name</th><th>Email</th></tr></thead>
+        <tbody id="membersBody"></tbody>
+      </table>
+      <div id="memberMsg" class="msg"></div>
+    </div>
+
+    <div class="card">
+      <h2>Issue Book</h2>
+      <div class="row">
+        <input id="iBook" type="number" placeholder="Book ID">
+        <input id="iMember" type="number" placeholder="Member ID">
+        <button onclick="issueBook()">Issue</button>
+      </div>
+      <div id="issueMsg" class="msg"></div>
+    </div>
+
+    <div class="card">
+      <h2>Issues (Active and Returned)</h2>
+      <button class="secondary" onclick="loadIssues()">Refresh</button>
+      <table>
+        <thead><tr><th>Issue ID</th><th>Book</th><th>Member</th><th>Issued</th><th>Due</th><th>Returned</th><th>Action</th></tr></thead>
+        <tbody id="issuesBody"></tbody>
+      </table>
+      <div id="returnMsg" class="msg"></div>
+    </div>
+  </main>
+
+  <footer>API: /api/books, /api/members, /api/issues | Health: /actuator/health</footer>
+
+  <script>
+    async function api(url, options = {}) {
+      const res = await fetch(url, {
+        headers: { 'Content-Type': 'application/json' },
+        ...options
+      });
+      const text = await res.text();
+      let body = null;
+      try { body = text ? JSON.parse(text) : null; } catch (e) { body = text; }
+      return { ok: res.ok, status: res.status, body };
+    }
+
+    function showMsg(id, ok, text) {
+      const el = document.getElementById(id);
+      el.className = 'msg ' + (ok ? 'ok' : 'err');
+      el.textContent = text;
+    }
+
+    function errorText(body, status) {
+      if (body && typeof body === 'object') {
+        if (body.error) return body.error;
+        if (body.errors) return Object.entries(body.errors).map(([k, v]) => k + ': ' + v).join(', ');
+      }
+      return 'Request failed (HTTP ' + status + ')';
+    }
+
+    function cell(row, value) {
+      const td = document.createElement('td');
+      td.textContent = value ?? '';
+      row.appendChild(td);
+    }
+
+    function emptyRow(tbody, cols, text) {
+      tbody.innerHTML = '';
+      const tr = document.createElement('tr');
+      const td = document.createElement('td');
+      td.colSpan = cols;
+      td.textContent = text;
+      td.style.color = '#888';
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+    }
+
+    async function loadBooks() {
+      const r = await api('/api/books');
+      const tbody = document.getElementById('booksBody');
+      if (!r.ok || !r.body.length) return emptyRow(tbody, 5, 'No books found');
+      tbody.innerHTML = '';
+      r.body.forEach(b => {
+        const tr = document.createElement('tr');
+        cell(tr, b.id); cell(tr, b.title); cell(tr, b.author); cell(tr, b.isbn);
+        cell(tr, b.availableCopies + ' / ' + b.totalCopies);
+        tbody.appendChild(tr);
+      });
+    }
+
+    async function addBook() {
+      const body = {
+        title: document.getElementById('bTitle').value,
+        author: document.getElementById('bAuthor').value,
+        isbn: document.getElementById('bIsbn').value,
+        totalCopies: parseInt(document.getElementById('bCopies').value, 10)
+      };
+      const r = await api('/api/books', { method: 'POST', body: JSON.stringify(body) });
+      if (r.ok) {
+        showMsg('bookMsg', true, 'Book added: ' + r.body.title);
+        ['bTitle', 'bAuthor', 'bIsbn'].forEach(id => document.getElementById(id).value = '');
+        loadBooks();
+      } else {
+        showMsg('bookMsg', false, errorText(r.body, r.status));
+      }
+    }
+
+    async function loadMembers() {
+      const r = await api('/api/members');
+      const tbody = document.getElementById('membersBody');
+      if (!r.ok || !r.body.length) return emptyRow(tbody, 3, 'No members found');
+      tbody.innerHTML = '';
+      r.body.forEach(m => {
+        const tr = document.createElement('tr');
+        cell(tr, m.id); cell(tr, m.name); cell(tr, m.email);
+        tbody.appendChild(tr);
+      });
+    }
+
+    async function addMember() {
+      const body = {
+        name: document.getElementById('mName').value,
+        email: document.getElementById('mEmail').value
+      };
+      const r = await api('/api/members', { method: 'POST', body: JSON.stringify(body) });
+      if (r.ok) {
+        showMsg('memberMsg', true, 'Member added: ' + r.body.name);
+        ['mName', 'mEmail'].forEach(id => document.getElementById(id).value = '');
+        loadMembers();
+      } else {
+        showMsg('memberMsg', false, errorText(r.body, r.status));
+      }
+    }
+
+    async function issueBook() {
+      const body = {
+        bookId: parseInt(document.getElementById('iBook').value, 10),
+        memberId: parseInt(document.getElementById('iMember').value, 10)
+      };
+      const r = await api('/api/issues', { method: 'POST', body: JSON.stringify(body) });
+      if (r.ok) {
+        showMsg('issueMsg', true, 'Book issued. Due date: ' + r.body.dueOn);
+        refreshAll();
+      } else {
+        showMsg('issueMsg', false, errorText(r.body, r.status));
+      }
+    }
+
+    async function returnBook(issueId) {
+      const r = await api('/api/issues/' + issueId + '/return', { method: 'PUT' });
+      if (r.ok) {
+        showMsg('returnMsg', true, 'Issue #' + issueId + ' returned');
+        refreshAll();
+      } else {
+        showMsg('returnMsg', false, errorText(r.body, r.status));
+      }
+    }
+
+    async function loadIssues() {
+      const r = await api('/api/issues');
+      const tbody = document.getElementById('issuesBody');
+      if (!r.ok || !r.body.length) return emptyRow(tbody, 7, 'No issues found');
+      tbody.innerHTML = '';
+      r.body.forEach(i => {
+        const tr = document.createElement('tr');
+        cell(tr, i.id); cell(tr, i.bookTitle); cell(tr, i.memberName);
+        cell(tr, i.issuedOn); cell(tr, i.dueOn); cell(tr, i.returnedOn || 'Active');
+        const td = document.createElement('td');
+        if (!i.returnedOn) {
+          const btn = document.createElement('button');
+          btn.textContent = 'Return';
+          btn.onclick = () => returnBook(i.id);
+          td.appendChild(btn);
+        }
+        tr.appendChild(td);
+        tbody.appendChild(tr);
+      });
+    }
+
+    function refreshAll() {
+      loadBooks();
+      loadMembers();
+      loadIssues();
+    }
+
+    refreshAll();
+  </script>
+</body>
+</html>
