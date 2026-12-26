@@ -1,0 +1,28 @@
+# Build output and IDE files
+target/
+.idea/
+*.iml
+.vscode/
+
+# Git and CI files
+.git/
+.gitignore
+Jenkinsfile
+
+# Secrets and local runtime data
+.env
+*.env
+state/
+
+# Deployment files (not needed inside the image)
+scripts/
+docker-compose.yml
+
+# Docs, logs and OS files
+README.md
+*.log
+.DS_Store
+
+# Docker files themselves
+Dockerfile
+.dockerignore
